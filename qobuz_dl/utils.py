@@ -110,12 +110,14 @@ def smart_discography_filter(
         regex = TYPE_REGEXES[album_t]
         return re.search(regex, f"{title} {version}") is not None
 
-    def essence(album: dict) -> str:
+    def essence(album: str) -> str:
         """Ignore text in parens/brackets, return all lowercase.
         Used to group two albums that may be named similarly, but not exactly
         the same.
         """
-        r = re.match(r"([^\(]+)(?:\s*[\(\[][^\)][\)\]])*", album)
+        r = re.match(r"([^\(\[]+)(?:\s*[\(\[].*?[\)\]])*", album)
+        if r is None:
+            return album.strip().lower()
         return r.group(1).strip().lower()
 
     requested_artist = contents[0]["name"]
