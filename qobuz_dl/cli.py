@@ -4,6 +4,7 @@ import logging
 import glob
 import os
 import sys
+from getpass import getpass
 
 from qobuz_dl.bundle import Bundle
 from qobuz_dl.color import GREEN, RED, YELLOW
@@ -29,29 +30,29 @@ QOBUZ_DB = os.path.join(CONFIG_PATH, "qobuz_dl.db")
 def _reset_config(config_file):
     logging.info(f"{YELLOW}Creating config file: {config_file}")
     config = configparser.ConfigParser()
-    config["DEFAULT"]["email"] = input("Enter your email:\n- ")
-    password = input("Enter your password\n- ")
-    config["DEFAULT"]["password"] = hashlib.md5(password.encode("utf-8")).hexdigest()
+    email_or_userid = input("Enter your email or user_id:\n- ")
+    config["DEFAULT"]["email_or_userid"] = email_or_userid
+    password_or_token = getpass(prompt = "Enter your password or token\n- ")
+    config["DEFAULT"]["password_or_token"] = hashlib.md5(password_or_token.encode("utf-8")).hexdigest() if '@' in email_or_userid else password_or_token
     config["DEFAULT"]["default_folder"] = (
-        input("Folder for downloads (leave empty for default 'Qobuz Downloads')\n- ")
-        or "Qobuz Downloads"
+        input("Folder for downloads (leave empty for default 'downloads')\n- ")
+        or "downloads"
     )
     config["DEFAULT"]["default_quality"] = (
         input(
             "Download quality (5, 6, 7, 27) "
             "[320, LOSSLESS, 24B <96KHZ, 24B >96KHZ]"
-            "\n(leave empty for default '6')\n- "
+            "\n(leave empty for default '27')\n- "
         )
-        or "6"
+        or "27"
     )
     config["DEFAULT"]["default_limit"] = "20"
     config["DEFAULT"]["no_m3u"] = "false"
     config["DEFAULT"]["albums_only"] = "false"
-    config["DEFAULT"]["no_fallback"] = "false"
-    config["DEFAULT"]["og_cover"] = "false"
-    config["DEFAULT"]["embed_art"] = "false"
+    config["DEFAULT"]["og_cover"] = "true"
+    config["DEFAULT"]["embed_art"] = "true"
     config["DEFAULT"]["no_cover"] = "false"
-    config["DEFAULT"]["no_database"] = "false"
+    config["DEFAULT"]["no_database"] = "true"
     logging.info(f"{YELLOW}Getting tokens. Please wait...")
     bundle = Bundle()
     config["DEFAULT"]["app_id"] = str(bundle.get_app_id())
@@ -116,14 +117,13 @@ def main():
     config.read(CONFIG_FILE)
 
     try:
-        email = config["DEFAULT"]["email"]
-        password = config["DEFAULT"]["password"]
+        email_or_userid = config["DEFAULT"]["email_or_userid"]
+        password_or_token = config["DEFAULT"]["password_or_token"]
         default_folder = config["DEFAULT"]["default_folder"]
-        default_limit = config["DEFAULT"]["default_limit"]
-        default_quality = config["DEFAULT"]["default_quality"]
+        default_limit = config.getint("DEFAULT", "default_limit")
+        default_quality = config.getint("DEFAULT", "default_quality")
         no_m3u = config.getboolean("DEFAULT", "no_m3u")
         albums_only = config.getboolean("DEFAULT", "albums_only")
-        no_fallback = config.getboolean("DEFAULT", "no_fallback")
         og_cover = config.getboolean("DEFAULT", "og_cover")
         embed_art = config.getboolean("DEFAULT", "embed_art")
         no_cover = config.getboolean("DEFAULT", "no_cover")
@@ -169,7 +169,6 @@ def main():
         arguments.embed_art or embed_art,
         ignore_singles_eps=arguments.albums_only or albums_only,
         no_m3u_for_playlists=arguments.no_m3u or no_m3u,
-        quality_fallback=not arguments.no_fallback or not no_fallback,
         cover_og_quality=arguments.og_cover or og_cover,
         no_cover=arguments.no_cover or no_cover,
         downloads_db=None if no_database or arguments.no_db else QOBUZ_DB,
@@ -177,7 +176,7 @@ def main():
         track_format=arguments.track_format or track_format,
         smart_discography=arguments.smart_discography or smart_discography,
     )
-    qobuz.initialize_client(email, password, app_id, secrets)
+    qobuz.initialize_client(email_or_userid, password_or_token, app_id, secrets)
 
     _handle_commands(qobuz, arguments)
 

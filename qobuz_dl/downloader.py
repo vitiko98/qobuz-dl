@@ -36,10 +36,9 @@ class Download:
         item_id: str,
         path: str,
         quality: int,
-        embed_art: bool = False,
+        embed_art: bool = True,
         albums_only: bool = False,
-        downgrade_quality: bool = False,
-        cover_og_quality: bool = False,
+        cover_og_quality: bool = True,
         no_cover: bool = False,
         folder_format=None,
         track_format=None,
@@ -50,7 +49,6 @@ class Download:
         self.quality = quality
         self.albums_only = albums_only
         self.embed_art = embed_art
-        self.downgrade_quality = downgrade_quality
         self.cover_og_quality = cover_og_quality
         self.no_cover = no_cover
         self.folder_format = folder_format or DEFAULT_FOLDER
@@ -81,12 +79,6 @@ class Download:
         format_info = self._get_format(meta)
         file_format, quality_met, bit_depth, sampling_rate = format_info
 
-        if not self.downgrade_quality and not quality_met:
-            logger.info(
-                f"{OFF}Skipping {album_title} as it doesn't meet quality requirement"
-            )
-            return
-
         logger.info(
             f"\n{YELLOW}Downloading: {album_title}\nQuality: {file_format}"
             f" ({bit_depth}/{sampling_rate})\n"
@@ -94,6 +86,8 @@ class Download:
         album_attr = self._get_album_attr(
             meta, album_title, file_format, bit_depth, sampling_rate
         )
+        album_attr["album"] = album_attr["album"].replace("/","-")
+        album_attr["artist"] = album_attr["artist"].replace("/","-")
         folder_format, track_format = _clean_format_str(
             self.folder_format, self.track_format, file_format
         )
@@ -146,16 +140,11 @@ class Download:
             folder_format, track_format = _clean_format_str(
                 self.folder_format, self.track_format, str(bit_depth)
             )
-
-            if not self.downgrade_quality and not quality_met:
-                logger.info(
-                    f"{OFF}Skipping {track_title} as it doesn't "
-                    "meet quality requirement"
-                )
-                return
             track_attr = self._get_track_attr(
                 meta, track_title, bit_depth, sampling_rate
             )
+            track_attr["album"] = track_attr["album"].replace("/","-")
+            track_attr["artist"] = track_attr["artist"].replace("/","-")
             sanitized_title = sanitize_filepath(folder_format.format(**track_attr))
 
             dirn = os.path.join(self.path, sanitized_title)
@@ -254,8 +243,8 @@ class Download:
     @staticmethod
     def _get_track_attr(meta, track_title, bit_depth, sampling_rate):
         return {
-            "album": sanitize_filename(meta["album"]["title"]),
-            "artist": sanitize_filename(meta["album"]["artist"]["name"]),
+            "album": meta["album"]["title"],
+            "artist": meta["album"]["artist"]["name"],
             "tracktitle": track_title,
             "year": meta["album"]["release_date_original"].split("-")[0],
             "bit_depth": bit_depth,
@@ -265,8 +254,8 @@ class Download:
     @staticmethod
     def _get_album_attr(meta, album_title, file_format, bit_depth, sampling_rate):
         return {
-            "artist": sanitize_filename(meta["artist"]["name"]),
-            "album": sanitize_filename(album_title),
+            "artist": meta["artist"]["name"],
+            "album": album_title,
             "year": meta["release_date_original"].split("-")[0],
             "format": file_format,
             "bit_depth": bit_depth,

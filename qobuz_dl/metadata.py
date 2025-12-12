@@ -51,18 +51,6 @@ def _format_copyright(s: str) -> str:
     return s
 
 
-def _format_genres(genres: list) -> str:
-    """Fixes the weirdly formatted genre lists returned by the API.
-    >>> g = ['Pop/Rock', 'Pop/Rock→Rock', 'Pop/Rock→Rock→Alternatif et Indé']
-    >>> _format_genres(g)
-    'Pop, Rock, Alternatif et Indé'
-    """
-    genres = re.findall(r"([^\u2192\/]+)", "/".join(genres))
-    no_repeats = []
-    [no_repeats.append(g) for g in genres if g not in no_repeats]
-    return ", ".join(no_repeats)
-
-
 def _embed_flac_img(root_dir, audio: FLAC):
     emb_image = os.path.join(root_dir, "cover.jpg")
     multi_emb_image = os.path.join(
@@ -85,7 +73,6 @@ def _embed_flac_img(root_dir, audio: FLAC):
         image = Picture()
         image.type = 3
         image.mime = "image/jpeg"
-        image.desc = "cover"
         with open(cover_image, "rb") as img:
             image.data = img.read()
         audio.add_picture(image)
@@ -109,7 +96,7 @@ def _embed_id3_img(root_dir, audio: id3.ID3):
 
 # Use KeyError catching instead of dict.get to avoid empty tags
 def tag_flac(
-    filename, root_dir, final_name, d: dict, album, istrack=True, em_image=False
+    filename, root_dir, final_name, d: dict, album, istrack=True, em_image=True
 ):
     """
     Tag a FLAC file
@@ -128,6 +115,11 @@ def tag_flac(
 
     audio["TRACKNUMBER"] = str(d["track_number"])  # TRACK NUMBER
 
+    try:
+        audio["ISRC"] = d["isrc"]
+    except KeyError:
+        pass
+
     if "Disc " in final_name:
         audio["DISCNUMBER"] = str(d["media_number"])
 
@@ -145,14 +137,14 @@ def tag_flac(
     audio["LABEL"] = album.get("label", {}).get("name", "n/a")
 
     if istrack:
-        audio["GENRE"] = _format_genres(d["album"]["genres_list"])
+        audio["GENRE"] = d["album"]["genre"]["name"]
         audio["ALBUMARTIST"] = d["album"]["artist"]["name"]
         audio["TRACKTOTAL"] = str(d["album"]["tracks_count"])
         audio["ALBUM"] = d["album"]["title"]
         audio["DATE"] = d["album"]["release_date_original"]
         audio["COPYRIGHT"] = _format_copyright(d.get("copyright") or "n/a")
     else:
-        audio["GENRE"] = _format_genres(album["genres_list"])
+        audio["GENRE"] = album["genre"]["name"]
         audio["ALBUMARTIST"] = album["artist"]["name"]
         audio["TRACKTOTAL"] = str(album["tracks_count"])
         audio["ALBUM"] = album["title"]
@@ -166,7 +158,7 @@ def tag_flac(
     os.rename(filename, final_name)
 
 
-def tag_mp3(filename, root_dir, final_name, d, album, istrack=True, em_image=False):
+def tag_mp3(filename, root_dir, final_name, d, album, istrack=True, em_image=True):
     """
     Tag an mp3 file
 
@@ -186,6 +178,8 @@ def tag_mp3(filename, root_dir, final_name, d, album, istrack=True, em_image=Fal
     # temporarily holds metadata
     tags = dict()
     tags["title"] = _get_title(d)
+    if "isrc" in d:
+       tags["isrc"] = d["isrc"]
     try:
         tags["label"] = album["label"]["name"]
     except KeyError:
@@ -198,14 +192,14 @@ def tag_mp3(filename, root_dir, final_name, d, album, istrack=True, em_image=Fal
         tags["artist"] = artist_ or album["artist"]["name"]
 
     if istrack:
-        tags["genre"] = _format_genres(d["album"]["genres_list"])
+        tags["genre"] = d["album"]["genre"]["name"]
         tags["albumartist"] = d["album"]["artist"]["name"]
         tags["album"] = d["album"]["title"]
         tags["date"] = d["album"]["release_date_original"]
         tags["copyright"] = _format_copyright(d["copyright"])
         tracktotal = str(d["album"]["tracks_count"])
     else:
-        tags["genre"] = _format_genres(album["genres_list"])
+        tags["genre"] = album["genre"]["name"]
         tags["albumartist"] = album["artist"]["name"]
         tags["album"] = album["title"]
         tags["date"] = album["release_date_original"]

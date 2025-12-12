@@ -36,20 +36,18 @@ logger = logging.getLogger(__name__)
 class QobuzDL:
     def __init__(
         self,
-        directory="Qobuz Downloads",
-        quality=6,
-        embed_art=False,
+        directory="downloads",
+        quality=27,
+        embed_art=True,
         lucky_limit=1,
         lucky_type="album",
         interactive_limit=20,
         ignore_singles_eps=False,
         no_m3u_for_playlists=False,
-        quality_fallback=True,
-        cover_og_quality=False,
+        cover_og_quality=True,
         no_cover=False,
         downloads_db=None,
-        folder_format="{artist} - {album} ({year}) [{bit_depth}B-"
-        "{sampling_rate}kHz]",
+        folder_format="{artist} - {album} ({year}) [{bit_depth}B-{sampling_rate}kHz]",
         track_format="{tracknumber}. {tracktitle}",
         smart_discography=False,
     ):
@@ -61,7 +59,6 @@ class QobuzDL:
         self.interactive_limit = interactive_limit
         self.ignore_singles_eps = ignore_singles_eps
         self.no_m3u_for_playlists = no_m3u_for_playlists
-        self.quality_fallback = quality_fallback
         self.cover_og_quality = cover_og_quality
         self.no_cover = no_cover
         self.downloads_db = create_db(downloads_db) if downloads_db else None
@@ -69,8 +66,8 @@ class QobuzDL:
         self.track_format = track_format
         self.smart_discography = smart_discography
 
-    def initialize_client(self, email, pwd, app_id, secrets):
-        self.client = qopy.Client(email, pwd, app_id, secrets)
+    def initialize_client(self, email_or_userid, pwd_or_token, app_id, secrets):
+        self.client = qopy.Client(email_or_userid, pwd_or_token, app_id, secrets)
         logger.info(f"{YELLOW}Set max quality: {QUALITIES[int(self.quality)]}\n")
 
     def get_tokens(self):
@@ -96,7 +93,6 @@ class QobuzDL:
                 int(self.quality),
                 self.embed_art,
                 self.ignore_singles_eps,
-                self.quality_fallback,
                 self.cover_og_quality,
                 self.no_cover,
                 self.folder_format,
@@ -107,7 +103,7 @@ class QobuzDL:
         except (requests.exceptions.RequestException, NonStreamable) as e:
             logger.error(f"{RED}Error getting release: {e}. Skipping...")
 
-    def handle_url(self, url):
+    def handle_url(self, url, url_type: str=""):
         possibles = {
             "playlist": {
                 "func": self.client.get_plist_meta,
@@ -125,7 +121,10 @@ class QobuzDL:
             "track": {"album": False, "func": None, "iterable_key": None},
         }
         try:
-            url_type, item_id = get_url_info(url)
+            if url_type:
+                item_id = url
+            else:
+                url_type, item_id = get_url_info(url)
             type_dict = possibles[url_type]
         except (KeyError, IndexError):
             logger.info(
@@ -171,13 +170,21 @@ class QobuzDL:
         if not urls or not isinstance(urls, list):
             logger.info(f"{OFF}Nothing to download")
             return
+        if urls[0] in ["album", "track", "artist", "label", "playlist"]:
+            url_type = urls[0]
+            urls.pop(0)
+        elif urls[-1] in ["album", "track", "artist", "label"]:
+            url_type = urls[-1]
+            urls.pop(-1)
+        else:
+            url_type = ""
         for url in urls:
             if "last.fm" in url:
                 self.download_lastfm_pl(url)
             elif os.path.isfile(url):
                 self.download_from_txt_file(url)
             else:
-                self.handle_url(url)
+                self.handle_url(url, url_type)
 
     def download_from_txt_file(self, txt_file):
         with open(txt_file, "r") as txt:

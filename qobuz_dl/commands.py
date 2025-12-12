@@ -130,13 +130,13 @@ def add_common_arg(custom_parser, default_folder, default_quality):
 
 
 def qobuz_dl_args(
-    default_quality=6, default_limit=20, default_folder="Qobuz Downloads"
+    default_quality=27, default_limit=20, default_folder="downloads"
 ):
     parser = argparse.ArgumentParser(
         prog="qobuz-dl",
         description=(
             "The ultimate Qobuz music downloader.\nSee usage"
-            " examples on https://github.com/vitiko98/qobuz-dl"
+            " examples on https://github.com/streetsamurai00mi/qz-dl/tree/dev"
         ),
         formatter_class=argparse.RawTextHelpFormatter,
     )
