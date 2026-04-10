@@ -135,6 +135,7 @@ class QobuzDL:
                 track_format=self.track_format,
                 dry_run=self.dry_run,
                 verbose=self.verbose,
+                library_dir=self.directory,
             )
             dloader.download_id_by_type(not album)
             if not self.dry_run:

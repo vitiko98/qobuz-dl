@@ -49,8 +49,9 @@ class Download:
         no_cover: bool = False,
         folder_format=None,
         track_format=None,
-        dry_run=False,
-        verbose=False,
+        dry_run:bool=False,
+        verbose:bool=False,
+        library_dir=None,
     ):
         self.client = client
         self.item_id = item_id
@@ -65,6 +66,7 @@ class Download:
         self.track_format = track_format or DEFAULT_TRACK_FORMAT
         self.dry_run = dry_run
         self.verbose = verbose
+        self.library_dir = library_dir or path
 
         if verbose:
             pkg_logger = logging.getLogger(__name__.split('.')[0])
@@ -108,7 +110,7 @@ class Download:
                 f"{url}"
             )
             if not self.dry_run:
-                self.client.trace_meta(self.path, "album", self.item_id, meta)
+                self.client.trace_meta(self.library_dir, "album", self.item_id, meta)
 
         except Exception as e:
             if isinstance(e, Ignored):
