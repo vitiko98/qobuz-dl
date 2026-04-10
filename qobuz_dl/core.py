@@ -75,7 +75,8 @@ class QobuzDL:
         self.verbose = verbose
 
         if verbose:
-            logger.setLevel(logging.DEBUG)
+            pkg_logger = logging.getLogger(__name__.split('.')[0])
+            pkg_logger.setLevel(logging.DEBUG)
             logger.debug(f"{OFF+YELLOW}Verbose/debug mode activated.")
 
         logger.debug("{}Parameters used: {}".format(OFF+YELLOW, {

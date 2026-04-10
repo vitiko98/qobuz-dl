@@ -67,7 +67,8 @@ class Download:
         self.verbose = verbose
 
         if verbose:
-            logger.setLevel(logging.DEBUG)
+            pkg_logger = logging.getLogger(__name__.split('.')[0])
+            pkg_logger.setLevel(logging.DEBUG)
 
     def download_id_by_type(self, track=True):
         if not track:
