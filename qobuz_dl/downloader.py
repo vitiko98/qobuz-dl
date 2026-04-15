@@ -148,6 +148,7 @@ class Download:
         track_count = len(meta['tracks']['items'])
         media_count = len([*{*media_numbers}])
         is_multiple = True if media_count > 1 else False
+        previous_media = 0
         logger.info(
             f"{YELLOW}{track_count} tracks in {media_count} media"
         )
@@ -158,6 +159,8 @@ class Download:
                     logger.info(f"{OFF}{i.get('title', 'Track')} is not streamable. Skipping")
                     count = count + 1
                     continue
+                if is_multiple and i["media_number"] != previous_media:
+                    logger.info(f"{YELLOW}Media {i['media_number']} of {media_count}")
                 parse = self.client.get_track_url(i["id"], fmt_id=self.quality)
                 if "sample" not in parse and parse["sampling_rate"]:
                     is_mp3 = True if int(self.quality) == 5 else False
@@ -177,6 +180,7 @@ class Download:
                         last_errors.append(e)
                 else:
                     logger.info(f"{OFF}Demo. Skipping")
+                previous_media = i["media_number"]
                 count = count + 1
         finally:
             if len(last_errors) > 0:
@@ -392,6 +396,7 @@ class Download:
             )
         except Exception as e:
             logger.error(f"{RED}Error tagging the file: {e}", exc_info=True)
+            raise e
 
     @staticmethod
     def _get_filename_attr(artist, track_metadata, track_title):
@@ -491,6 +496,7 @@ def tqdm_download(url, fname, desc, duration=None, playback_speed=1.0):
         'User-Agent': USER_AGENT,
     }
 
+    r = None
     try:
         tic = time.perf_counter()
         if segments == 0:
