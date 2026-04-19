@@ -305,14 +305,14 @@ class Download:
         # Try with the normal mode first, then try using segments
         attempts = [
             {
-                'force_segments_mode': force_segments_mode,
+                'force_segments': force_segments,
                 'mode_retries': mode_retries,
             }
-            for force_segments_mode in (False, True)
+            for force_segments in (False, True)
                 for mode_retries in range(max_retries)
         ]
         for attempt in attempts:
-            force_segments_mode = attempt['force_segments_mode']
+            force_segments = attempt['force_segments']
             mode_retries = attempt['mode_retries']
             if mode_retries > 0:
                 wait = 2 ** mode_retries  # 2, 4, 8, 16 seconds
@@ -328,7 +328,7 @@ class Download:
                     track_url_dict = self.client.get_track_url(
                         track_metadata["id"],
                         fmt_id=self.quality,
-                        force_segments_mode=force_segments_mode,
+                        force_segments=force_segments,
                     )
                     try:
                         url = track_url_dict["url"]
@@ -343,7 +343,11 @@ class Download:
                     logger.info(f"{OFF}{track_title} won't be downloaded from {url}")
                     return
 
-                tqdm_download(track_url_dict, filename, filename, duration=track_duration)
+                done = tqdm_download(track_url_dict, filename, filename, duration=track_duration)
+                if not done:
+                    raise OSError(f"Download of {track_url_dict} failed")
+                if not os.path.isfile(filename):
+                    raise FileNotFoundError(f"{filename} not found after download using {track_url_dict}")
                 break
             except (
                 requests.exceptions.ChunkedEncodingError,
@@ -362,16 +366,17 @@ class Download:
                     )
                     os.rename(final_file, filename)
                     break
-            if not force_segments_mode:
-                logger.warning(
-                    f"{YELLOW}Failed to download {track_title} after {max_retries} "
-                    f"attempts (CDN issue). Retrying with a segments-based download."
-                )
-            else:
-                logger.warning(
-                    f"{YELLOW}Failed to download {track_title} after {max_retries} "
-                    f"attempts using segments (Web Player mode)."
-                )
+            if 1 + mode_retries == max_retries:
+                if not force_segments:
+                    logger.warning(
+                        f"{YELLOW}Failed to download {track_title} after {max_retries} "
+                        f"attempts (CDN issue). Retrying with a segments-based download."
+                    )
+                else:
+                    logger.warning(
+                        f"{YELLOW}Failed to download {track_title} after {max_retries} "
+                        f"attempts using segments (Web Player mode)."
+                    )
         else:
             logger.error(
                 f"{RED}Failed to download {track_title} after trying all available modes. "
