@@ -93,6 +93,9 @@ class Download:
                 raise Ignored(f'{OFF}Ignoring Single/EP/VA: {meta.get("title", "n/a")}')
 
             album_title = _get_title(meta)
+            album_duration = meta.get("duration")
+            if album_duration:
+                album_duration = datetime.timedelta(seconds=album_duration)
 
             format_info = self._get_format(meta)
             file_format, quality_met, bit_depth, sampling_rate = format_info
@@ -105,9 +108,10 @@ class Download:
             url = meta.get("url")
 
             logger.info(
-                f"\n{YELLOW}Downloading: {album_title}\nQuality: {file_format}"
-                f" ({bit_depth}/{sampling_rate})\n"
-                f"{url}"
+                f"\n{YELLOW}Downloading: {album_title}"
+                f"\nDuration: {album_duration}"
+                f"\nQuality: {file_format} ({bit_depth}/{sampling_rate})"
+                f"\n{url}"
             )
             if not self.dry_run:
                 self.client.trace_meta(self.library_dir, "album", self.item_id, meta)
@@ -146,7 +150,7 @@ class Download:
                 pass
         media_numbers = [track["media_number"] for track in meta["tracks"]["items"]]
         track_count = len(meta['tracks']['items'])
-        media_count = len([*{*media_numbers}])
+        media_count = len({*media_numbers})
         is_multiple = True if media_count > 1 else False
         previous_media = 0
         logger.info(
