@@ -8,22 +8,20 @@ import sys
 from qobuz_dl.bundle import Bundle
 from qobuz_dl.color import GREEN, RED, YELLOW
 from qobuz_dl.commands import qobuz_dl_args
+from qobuz_dl.config import (
+    CONFIG_FILE,
+    CONFIG_PATH,
+    QOBUZ_DB,
+)
 from qobuz_dl.core import QobuzDL
-from qobuz_dl.downloader import DEFAULT_FOLDER, DEFAULT_TRACK
+from qobuz_dl.downloader import DEFAULT_FOLDER_FORMAT, DEFAULT_TRACK_FORMAT
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(message)s",
+    format='%(asctime)s %(levelname)-8s %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S',
 )
 
-if os.name == "nt":
-    OS_CONFIG = os.environ.get("APPDATA")
-else:
-    OS_CONFIG = os.path.join(os.environ["HOME"], ".config")
-
-CONFIG_PATH = os.path.join(OS_CONFIG, "qobuz-dl")
-CONFIG_FILE = os.path.join(CONFIG_PATH, "config.ini")
-QOBUZ_DB = os.path.join(CONFIG_PATH, "qobuz_dl.db")
 
 
 def _reset_config(config_file):
@@ -56,9 +54,11 @@ def _reset_config(config_file):
     bundle = Bundle()
     config["DEFAULT"]["app_id"] = str(bundle.get_app_id())
     config["DEFAULT"]["secrets"] = ",".join(bundle.get_secrets().values())
-    config["DEFAULT"]["folder_format"] = DEFAULT_FOLDER
-    config["DEFAULT"]["track_format"] = DEFAULT_TRACK
+    config["DEFAULT"]["folder_format"] = DEFAULT_FOLDER_FORMAT
+    config["DEFAULT"]["track_format"] = DEFAULT_TRACK_FORMAT
     config["DEFAULT"]["smart_discography"] = "false"
+    config["DEFAULT"]["dry_run"] = "false"
+    config["DEFAULT"]["verbose"] = "false"
     with open(config_file, "w") as configfile:
         config.write(configfile)
     logging.info(
@@ -130,6 +130,8 @@ def main():
         no_database = config.getboolean("DEFAULT", "no_database")
         app_id = config["DEFAULT"]["app_id"]
         smart_discography = config.getboolean("DEFAULT", "smart_discography")
+        dry_run = config.getboolean("DEFAULT", "dry_run")
+        verbose = config.getboolean("DEFAULT", "verbose")
         folder_format = config["DEFAULT"]["folder_format"]
         track_format = config["DEFAULT"]["track_format"]
 
@@ -149,12 +151,6 @@ def main():
 
     if arguments.reset:
         sys.exit(_reset_config(CONFIG_FILE))
-
-    if arguments.show_config:
-        print(f"Configuation: {CONFIG_FILE}\nDatabase: {QOBUZ_DB}\n---")
-        with open(CONFIG_FILE, "r") as f:
-            print(f.read())
-        sys.exit()
 
     if arguments.purge:
         try:
@@ -176,6 +172,8 @@ def main():
         folder_format=arguments.folder_format or folder_format,
         track_format=arguments.track_format or track_format,
         smart_discography=arguments.smart_discography or smart_discography,
+        dry_run=arguments.dry_run or dry_run,
+        verbose=arguments.verbose or verbose,
     )
     qobuz.initialize_client(email, password, app_id, secrets)
 
