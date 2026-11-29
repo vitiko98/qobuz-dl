@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "qobuz-dlp"
-version = "1.0.1"
+version = "1.1.0"
 description = "A minimal lossless and hi-res music downloader for Qobuz."
 authors = ["infojunkie <karim.ratib@gmail.com>", "Vitiko <vhnz98@gmail.com>"]
 repository = "https://github.com/infojunkie/qobuz-dlp.py"
@@ -28,6 +28,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.scripts]
 qobuz-dlp = "qobuz_dl.cli:main"
+qobuz-dlp-test = "pytest:console_main"
 
 [tool.pytest.ini_options]
 pythonpath = "src"

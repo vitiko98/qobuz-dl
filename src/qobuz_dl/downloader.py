@@ -1,5 +1,7 @@
+import hashlib
 import logging
 import os
+import sys
 from typing import Tuple
 import json
 
@@ -26,6 +28,15 @@ DEFAULT_FORMATS = {
 
 DEFAULT_FOLDER = "{artist} - {album} ({year}) [{bit_depth}B-{sampling_rate}kHz]"
 DEFAULT_TRACK = "{tracknumber}. {tracktitle}"
+
+# Fallback filesystem limits for platforms where os.pathconf is unavailable.
+DEFAULT_NAME_MAX = 255
+DEFAULT_PATH_MAX = 4096
+# Bytes spent on the "~" + hex digest suffix appended to truncated names.
+TRUNCATION_MARKER = "~"
+TRUNCATION_HASH_LENGTH = 8
+# When reserving room for filenames, don't squeeze the directory name below this.
+MIN_COMPONENT_BUDGET = 32
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +112,7 @@ class Download:
             self.folder_format, self.track_format, file_format
         )
         sanitized_title = sanitize_filepath(folder_format.format(**album_attr))
-        dirn = os.path.join(self.path, sanitized_title)
+        dirn = _fit_relpath(self.path, sanitized_title)
         os.makedirs(dirn, exist_ok=True)
 
         if self.no_cover or self.booklet_only:
@@ -168,7 +179,7 @@ class Download:
             )
             sanitized_title = sanitize_filepath(folder_format.format(**track_attr))
 
-            dirn = os.path.join(self.path, sanitized_title)
+            dirn = _fit_relpath(self.path, sanitized_title)
             os.makedirs(dirn, exist_ok=True)
             if self.no_cover:
                 logger.info(f"{OFF}Skipping cover")
@@ -213,7 +224,7 @@ class Download:
             return
 
         if multiple:
-            root_dir = os.path.join(root_dir, f"Disc {multiple}")
+            root_dir = _fit_relpath(root_dir, f"Disc {multiple}")
             os.makedirs(root_dir, exist_ok=True)
 
         filename = os.path.join(root_dir, f".{tmp_count:02}.tmp")
@@ -226,7 +237,8 @@ class Download:
         # track_format is a format string
         # e.g. '{tracknumber}. {artist} - {tracktitle}'
         formatted_path = sanitize_filename(self.track_format.format(**filename_attr))
-        final_file = os.path.join(root_dir, formatted_path)[:250] + extension
+        fitted_name = _fit_filename(root_dir, formatted_path, extension)
+        final_file = os.path.join(root_dir, fitted_name)
 
         if os.path.isfile(final_file):
             logger.info(f"{OFF}{track_title} was already downloaded")
@@ -413,3 +425,137 @@ def _safe_get(d: dict, *keys, default=None):
         else:
             curr = res
     return res
+
+
+def _fs_limits(path):
+    """Return ``(NAME_MAX, PATH_MAX)`` in bytes for the filesystem at *path*."""
+    name_max, path_max = DEFAULT_NAME_MAX, DEFAULT_PATH_MAX
+    if not hasattr(os, "pathconf"):
+        return name_max, path_max
+
+    # os.pathconf() needs an existing path, so probe the nearest ancestor.
+    probe = path
+    while probe and not os.path.exists(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+
+    try:
+        name_max = os.pathconf(probe, "PC_NAME_MAX") or name_max
+        path_max = os.pathconf(probe, "PC_PATH_MAX") or path_max
+    except (OSError, ValueError):
+        pass
+    return name_max, path_max
+
+
+def _available_bytes(parent, reserve=0):
+    """Bytes available for a new component under *parent*.
+
+    Bounded both by the per-component limit and by the remaining full-path
+    budget. ``PATH_MAX`` counts the terminating NUL, and the joined path adds
+    one separator byte. *reserve* leaves room for content appended later
+    (e.g. a file extension).
+    """
+    name_max, path_max = _fs_limits(parent)
+    path_budget = path_max - 1 - len(os.fsencode(parent)) - 1 - reserve
+    return min(name_max, path_budget)
+
+
+def _truncate_name(name, budget):
+    """Truncate *name* to at most *budget* filesystem-encoded bytes.
+
+    Filesystem limits are counted in bytes, while Python strings are Unicode.
+    Truncating by characters can still overflow (e.g. 255 accented characters
+    are 257 UTF-8 bytes), and slicing bytes can split a multi-byte character,
+    so decode while ignoring a partial trailing sequence.
+    """
+    if budget <= 0:
+        return ""
+    raw = os.fsencode(name)
+    if len(raw) <= budget:
+        return name
+    encoding = sys.getfilesystemencoding() or "utf-8"
+    truncated = raw[:budget].decode(encoding, errors="ignore")
+    # Trailing spaces/dots are invalid or troublesome on some filesystems.
+    return truncated.rstrip(" .")
+
+
+def _fit_component(parent, name, reserve=0, fallback="untitled", limit=None):
+    """Return *name* shortened until it fits under *parent*.
+
+    When truncation is needed, a short hash of the full original name is
+    appended so that two long names sharing a prefix don't collide. *limit*
+    caps the component itself (e.g. leaving room for a file extension), while
+    *reserve* only reserves path budget for later components.
+    """
+    available = _available_bytes(parent, reserve)
+    if limit is not None:
+        available = min(available, limit)
+    if available <= 0:
+        raise OSError(
+            f"Cannot create a file or directory under {parent!r}: "
+            "the path already uses the filesystem's maximum length"
+        )
+
+    original_size = len(os.fsencode(name))
+    if original_size <= available:
+        return name
+
+    marker = ""
+    marker_size = len(TRUNCATION_MARKER) + TRUNCATION_HASH_LENGTH
+    if available > marker_size:
+        digest = hashlib.sha1(os.fsencode(name)).hexdigest()
+        marker = TRUNCATION_MARKER + digest[:TRUNCATION_HASH_LENGTH]
+
+    fitted = _truncate_name(name, available - len(marker))
+    if not fitted:
+        fitted = _truncate_name(fallback, available - len(marker))
+    if not fitted:
+        marker = ""
+        fitted = _truncate_name(fallback, available)
+
+    fitted += marker
+    logger.warning(
+        f"{YELLOW}Name too long ({original_size} bytes, max {available}): "
+        f"{name!r} -> {fitted!r}"
+    )
+    return fitted
+
+
+def _fit_relpath(root, relpath):
+    """Fit every component of *relpath* under *root*, returning a full path.
+
+    Custom folder formats may contain path separators, so each new component
+    is fitted individually. The last component keeps room for a filename.
+    """
+    components = []
+    for part in relpath.split(os.sep):
+        # On Windows both "\" and "/" may appear as separators.
+        components.extend(part.split(os.altsep) if os.altsep else [part])
+    components = [c for c in components if c not in ("", ".")]
+    current = root
+    name_max = _fs_limits(root)[0]
+    for index, component in enumerate(components):
+        reserve = 0
+        if index == len(components) - 1:
+            reserve = name_max
+            if _available_bytes(current, reserve) < MIN_COMPONENT_BUDGET:
+                reserve = 0
+        fitted = _fit_component(current, component, reserve=reserve, fallback="album")
+        current = os.path.join(current, fitted)
+    return current
+
+
+def _fit_filename(root_dir, stem, extension):
+    """Fit a track filename (stem + extension) inside *root_dir*."""
+    extension_size = len(os.fsencode(extension))
+    fitted_stem = _fit_component(
+        root_dir,
+        stem,
+        fallback="track",
+        # The extension is part of the same path component, so it counts
+        # against NAME_MAX as well as against the remaining path budget.
+        limit=_available_bytes(root_dir) - extension_size,
+    )
+    return fitted_stem + extension
