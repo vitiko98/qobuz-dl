@@ -2,8 +2,10 @@ import os
 import re
 
 import pytest
+from mutagen.flac import FLAC
 
 from qobuz_dl.downloader import (
+    Download,
     _fit_component,
     _fit_filename,
     _fit_relpath,
@@ -112,3 +114,37 @@ def test_fitted_directory_and_filename_are_creatable(tmp_path):
 
     assert os.path.isdir(dirn)
     assert len(os.fsencode(filename)) <= 255
+
+
+def test_download_release_from_fixture_without_network(
+    tmp_path, album_meta, fake_client, flac_bytes, monkeypatch
+):
+    def fake_download(url, fname, desc):
+        with open(fname, "wb") as audio_file:
+            audio_file.write(flac_bytes)
+
+    monkeypatch.setattr("qobuz_dl.downloader.tqdm_download", fake_download)
+    download = Download(
+        fake_client,
+        "fixturealbum1",
+        str(tmp_path),
+        6,
+        no_cover=True,
+    )
+
+    download.download_release()
+
+    dirn = tmp_path / (
+        "Grupo Fundo De Quintal - Nosso Fogo (Ao Vivo) (2004) [24B-96kHz]"
+    )
+    assert dirn.is_dir()
+    assert sorted(path.name for path in dirn.iterdir()) == [
+        "01. Nosso Fogo.flac",
+        "02. O Samba Continua.flac",
+        "03. Casa de Samba.flac",
+    ]
+    audio = FLAC(str(dirn / "01. Nosso Fogo.flac"))
+    assert audio["ARTIST"][0] == "Grupo Fundo De Quintal, João Gilberto"
+    assert audio["ALBUMARTIST"][0] == (
+        "Grupo Fundo De Quintal, Arlindo Cruz, Patrícia Hora"
+    )

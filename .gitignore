@@ -3,3 +3,4 @@ __pycache__
 build
 dist
 qobuz_dlp.egg-info/
+.ruff_cache/

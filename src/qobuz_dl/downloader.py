@@ -1,17 +1,19 @@
 import hashlib
 import logging
 import os
+import re
 import sys
+import unicodedata
 from typing import Tuple
-import json
 
+import mutagen.id3 as id3
 import requests
+from mutagen.flac import FLAC, Picture
+from mutagen.id3 import ID3NoHeaderError
 from pathvalidate import sanitize_filename, sanitize_filepath
 from tqdm import tqdm
 
-import qobuz_dl.metadata as metadata
-from qobuz_dl.color import OFF, GREEN, RED, YELLOW, CYAN
-from qobuz_dl.exceptions import NonStreamable
+from qobuz_dl import CYAN, GREEN, OFF, RED, YELLOW, NonStreamable
 
 QL_DOWNGRADE = "FormatRestrictedByFormatAvailability"
 # used in case of error
@@ -37,6 +39,28 @@ TRUNCATION_MARKER = "~"
 TRUNCATION_HASH_LENGTH = 8
 # When reserving room for filenames, don't squeeze the directory name below this.
 MIN_COMPONENT_BUDGET = 32
+
+# unicode symbols
+COPYRIGHT, PHON_COPYRIGHT = "\u2117", "\u00a9"
+# if a metadata block exceeds this, mutagen will raise error
+# and the file won't be tagged
+FLAC_MAX_BLOCKSIZE = 16777215
+
+ID3_LEGEND = {
+    "album": id3.TALB,
+    "albumartist": id3.TPE2,
+    "artist": id3.TPE1,
+    "comment": id3.COMM,
+    "composer": id3.TCOM,
+    "copyright": id3.TCOP,
+    "date": id3.TDAT,
+    "genre": id3.TCON,
+    "isrc": id3.TSRC,
+    "label": id3.TPUB,
+    "performer": id3.TOPE,
+    "title": id3.TIT2,
+    "year": id3.TYER,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -245,7 +269,7 @@ class Download:
             return
 
         tqdm_download(url, filename, filename)
-        tag_function = metadata.tag_mp3 if is_mp3 else metadata.tag_flac
+        tag_function = tag_mp3 if is_mp3 else tag_flac
         try:
             tag_function(
                 filename,
@@ -357,16 +381,15 @@ def _get_description(item: dict, track_title, multiple=None):
     return downloading_title
 
 
-def _get_title(item_dict):
-    album_title = item_dict["title"]
+def _get_title(item_dict, include_work=False):
+    title = item_dict["title"]
     version = item_dict.get("version")
-    if version:
-        album_title = (
-            f"{album_title} ({version})"
-            if version.lower() not in album_title.lower()
-            else album_title
-        )
-    return album_title
+    if version and version.lower() not in title.lower():
+        title = f"{title} ({version})"
+    # for classical works
+    if include_work and item_dict.get("work"):
+        title = f"{item_dict['work']}: {title}"
+    return title
 
 
 def _get_extra(item, dirn, extra="cover.jpg", og_quality=False):
@@ -559,3 +582,419 @@ def _fit_filename(root_dir, stem, extension):
         limit=_available_bytes(root_dir) - extension_size,
     )
     return fitted_stem + extension
+
+
+def album_directory(meta, base_path, folder_format=DEFAULT_FOLDER, quality=6):
+    """Return the album directory for *meta* under *base_path*.
+
+    Mirrors the naming used by ``Download.download_release``.
+    """
+    album_title = _get_title(meta)
+    try:
+        quality = int(quality)
+    except (TypeError, ValueError):
+        quality = 6
+
+    if quality == 5:
+        file_format, bit_depth, sampling_rate = "MP3", None, None
+    elif meta.get("maximum_bit_depth") and meta.get("maximum_sampling_rate"):
+        file_format = "FLAC"
+        bit_depth = meta["maximum_bit_depth"]
+        sampling_rate = meta["maximum_sampling_rate"]
+    else:
+        file_format, bit_depth, sampling_rate = "Unknown", None, None
+
+    album_attr = Download._get_album_attr(
+        meta, album_title, file_format, bit_depth, sampling_rate
+    )
+    folder_format = _clean_format_str(folder_format, DEFAULT_TRACK, file_format)[0]
+    sanitized_title = sanitize_filepath(folder_format.format(**album_attr))
+    return _fit_relpath(base_path, sanitized_title)
+
+
+def _detect_file_format(directory):
+    extensions = set()
+    for _, _, filenames in os.walk(directory):
+        for name in filenames:
+            extensions.add(os.path.splitext(name)[1].lower())
+    if ".flac" in extensions:
+        return "FLAC"
+    if ".mp3" in extensions:
+        return "MP3"
+    return "Unknown"
+
+
+def _find_track_file(directory, track, track_format, used):
+    """Find the audio file for *track* in *directory*.
+
+    Prefers the exact filename implied by *track_format* (with the same
+    truncation fitting as downloads), then falls back to the single audio
+    file whose name starts with the track number.
+    """
+    track_title = track.get("title")
+    artist = _safe_get(track, "performer", "name")
+    filename_attr = Download._get_filename_attr(artist, track, track_title)
+    formatted_path = sanitize_filename(track_format.format(**filename_attr))
+
+    for extension in (".flac", ".mp3"):
+        candidate = os.path.join(
+            directory, _fit_filename(directory, formatted_path, extension)
+        )
+        if os.path.isfile(candidate) and candidate not in used:
+            return candidate
+
+    number = track.get("track_number")
+    if number is None:
+        return None
+    pattern = re.compile(rf"^0?{number}(?!\d)")
+    matches = []
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        names = []
+    for name in names:
+        if os.path.splitext(name)[1].lower() not in (".flac", ".mp3"):
+            continue
+        path = os.path.join(directory, name)
+        if path in used or not os.path.isfile(path):
+            continue
+        if pattern.match(name):
+            matches.append(path)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        logger.warning(
+            f"{YELLOW}Ambiguous files for track {number} in {directory}: {matches}"
+        )
+    return None
+
+
+def retag_album(meta, dirn, track_format=DEFAULT_TRACK, embed_art=False):
+    """Re-tag existing audio files in *dirn* from album metadata *meta*.
+
+    Files are matched by their expected name, then by track-number prefix.
+    Tags are written in place; files and folders are never renamed.
+    Returns ``(tagged_count, skipped_count)``.
+    """
+    if not os.path.isdir(dirn):
+        logger.warning(f"{YELLOW}Album directory not found: {dirn}")
+        return 0, 0
+
+    tracks = (meta.get("tracks") or {}).get("items") or []
+    if not tracks:
+        logger.warning(f"{YELLOW}No tracks found in album metadata")
+        return 0, 0
+
+    file_format = _detect_file_format(dirn)
+    track_format = _clean_format_str(DEFAULT_FOLDER, track_format, file_format)[1]
+    media_numbers = {track.get("media_number", 1) for track in tracks}
+    multiple_discs = len(media_numbers) > 1
+
+    tagged = 0
+    skipped = 0
+    used_by_dir = {}
+    for track in tracks:
+        if multiple_discs:
+            disc_dir = _fit_relpath(dirn, f"Disc {track.get('media_number', 1)}")
+        else:
+            disc_dir = dirn
+        if not os.path.isdir(disc_dir):
+            logger.warning(f"{YELLOW}Track directory not found: {disc_dir}")
+            skipped += 1
+            continue
+
+        used = used_by_dir.setdefault(disc_dir, set())
+        track_file = _find_track_file(disc_dir, track, track_format, used)
+        if not track_file:
+            logger.warning(
+                f"{YELLOW}No file found for track {track.get('track_number')} "
+                f"in {disc_dir}"
+            )
+            skipped += 1
+            continue
+        used.add(track_file)
+
+        extension = os.path.splitext(track_file)[1].lower()
+        tag_function = tag_mp3 if extension == ".mp3" else tag_flac
+        try:
+            tag_function(track_file, disc_dir, track_file, track, meta, False, embed_art)
+        except Exception as error:
+            logger.error(
+                f"{RED}Error tagging {track_file}: {error}", exc_info=True
+            )
+            skipped += 1
+            continue
+        tagged += 1
+
+    return tagged, skipped
+
+
+def _format_copyright(s: str) -> str:
+    if s:
+        s = s.replace("(P)", PHON_COPYRIGHT)
+        s = s.replace("(C)", COPYRIGHT)
+    return s
+
+
+def _format_genres(genres: list) -> str:
+    """Fixes the weirdly formatted genre lists returned by the API.
+    >>> g = ['Pop/Rock', 'Pop/Rock→Rock', 'Pop/Rock→Rock→Alternatif et Indé']
+    >>> _format_genres(g)
+    'Pop, Rock, Alternatif et Indé'
+    """
+    genres = re.findall(r"([^\u2192\/]+)", "/".join(genres))
+    no_repeats = []
+    for genre in genres:
+        if genre not in no_repeats:
+            no_repeats.append(genre)
+    return ", ".join(no_repeats)
+
+
+def _embed_flac_img(root_dir, audio: FLAC):
+    emb_image = os.path.join(root_dir, "cover.jpg")
+    multi_emb_image = os.path.join(
+        os.path.abspath(os.path.join(root_dir, os.pardir)), "cover.jpg"
+    )
+    if os.path.isfile(emb_image):
+        cover_image = emb_image
+    else:
+        cover_image = multi_emb_image
+
+    try:
+        # rest of the metadata still gets embedded
+        # when the image size is too big
+        if os.path.getsize(cover_image) > FLAC_MAX_BLOCKSIZE:
+            raise Exception(
+                "downloaded cover size too large to embed. "
+                "turn off `og_cover` to avoid error"
+            )
+
+        image = Picture()
+        image.type = 3
+        image.mime = "image/jpeg"
+        image.desc = "cover"
+        with open(cover_image, "rb") as img:
+            image.data = img.read()
+        audio.add_picture(image)
+    except Exception as e:
+        logger.error(f"Error embedding image: {e}", exc_info=True)
+
+
+def _embed_id3_img(root_dir, audio: id3.ID3):
+    emb_image = os.path.join(root_dir, "cover.jpg")
+    multi_emb_image = os.path.join(
+        os.path.abspath(os.path.join(root_dir, os.pardir)), "cover.jpg"
+    )
+    if os.path.isfile(emb_image):
+        cover_image = emb_image
+    else:
+        cover_image = multi_emb_image
+
+    with open(cover_image, "rb") as cover:
+        audio.add(id3.APIC(3, "image/jpeg", 3, "", cover.read()))
+
+
+def _credit_key(name):
+    """Normalize a credit name for duplicate detection.
+
+    Accents are folded to base letters, case is folded and whitespace is
+    collapsed, so "João", "Joao" and "JOAO" compare equal.
+    """
+    decomposed = unicodedata.normalize("NFKD", name)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped.casefold().split())
+
+
+def _parse_performers(item):
+    """Parse Qobuz's ``performers`` string into ``(name, roles)`` pairs.
+
+    Entries look like ``"Name, MainArtist, Role"`` and are separated by
+    ``" - "``. Missing or empty data yields an empty list.
+    """
+    performers = (item or {}).get("performers") or ""
+    parsed = []
+    for entry in performers.split(" - "):
+        tokens = [token.strip() for token in entry.split(",") if token.strip()]
+        if tokens:
+            parsed.append((tokens[0], tokens[1:]))
+    return parsed
+
+
+def _dedupe_credits(names):
+    """Drop duplicate credits, comparing normalized names; keep first spelling."""
+    result = []
+    seen = set()
+    for name in names:
+        if not name:
+            continue
+        key = _credit_key(name)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(name)
+    return result
+
+
+def _get_artists(track, album, is_track):
+    artist = (track.get("performer") or {}).get("name", "")  # TRACK ARTIST
+    if not artist:
+        if is_track:
+            artist = ((track.get("album") or {}).get("artist") or {}).get(
+                "name", ""
+            )  # ALBUM ARTIST
+        else:
+            artist = (album.get("artist") or {}).get("name", "")
+
+    extras = [
+        name
+        for name, roles in _parse_performers(track)
+        if "MainArtist" in roles or "FeaturedArtist" in roles
+    ]
+    return ", ".join(_dedupe_credits([artist] + extras))
+
+
+def _get_composers(track, album, is_track):
+    composer = (track.get("composer") or {}).get("name", "")  # TRACK COMPOSER
+    if not composer:
+        if is_track:
+            composer = ((track.get("album") or {}).get("composer") or {}).get(
+                "name", ""
+            )  # ALBUM COMPOSER
+        else:
+            composer = (album.get("composer") or {}).get("name", "")
+
+    extras = [
+        name
+        for name, roles in _parse_performers(track)
+        if "Composer" in roles or "ComposerLyricist" in roles
+    ]
+    return ", ".join(_dedupe_credits([composer] + extras))
+
+
+def _get_album_artists(track, album, is_track):
+    """Album artist credit plus all MainArtist credits across the release."""
+    if is_track:
+        album_summary = track.get("album") or {}
+        album_artist = (album_summary.get("artist") or {}).get("name", "")
+        sources = [track, album_summary]
+        sources.extend((album_summary.get("tracks") or {}).get("items") or [])
+    else:
+        album_artist = (album.get("artist") or {}).get("name", "")
+        sources = [album]
+        sources.extend((album.get("tracks") or {}).get("items") or [])
+
+    main_artists = [
+        name
+        for source in sources
+        for name, roles in _parse_performers(source)
+        if "MainArtist" in roles
+    ]
+    return ", ".join(_dedupe_credits([album_artist] + main_artists))
+
+
+def _build_tags(track, album, is_track):
+    """Build the metadata values shared by the FLAC and MP3 tag writers."""
+    if is_track:
+        album_section = track["album"]
+        genres = album_section["genres_list"]
+        album_title = album_section["title"]
+        date = album_section["release_date_original"]
+        copyright_ = track.get("copyright", "") or ""
+        track_total = str(album_section["tracks_count"])
+    else:
+        genres = album["genres_list"]
+        album_title = album["title"]
+        date = album["release_date_original"]
+        copyright_ = album.get("copyright", "") or ""
+        track_total = str(album["tracks_count"])
+
+    return {
+        "title": _get_title(track, include_work=True),
+        "artist": _get_artists(track, album, is_track),
+        "albumartist": _get_album_artists(track, album, is_track),
+        "composer": _get_composers(track, album, is_track),
+        "label": (album.get("label") or {}).get("name", ""),
+        "genre": _format_genres(genres),
+        "album": album_title,
+        "date": date,
+        "copyright": _format_copyright(copyright_),
+        "tracktotal": track_total,
+        "tracknumber": str(track["track_number"]),
+        "discnumber": str(track.get("media_number", 1)),
+    }
+
+
+def tag_flac(
+    filename, root_dir, final_name, track: dict, album, is_track=True, embed_art=False
+):
+    """Tag a FLAC file.
+
+    :param str filename: FLAC file path
+    :param str root_dir: Root dir used to get the cover art
+    :param str final_name: Final name of the FLAC file (complete path)
+    :param dict track: Track dictionary from Qobuz_client
+    :param dict album: Album (or track) dictionary from Qobuz_client
+    :param bool is_track
+    :param bool embed_art: Embed cover art into file
+    """
+    audio = FLAC(filename)
+    tags = _build_tags(track, album, is_track)
+
+    audio["TITLE"] = tags["title"]
+    audio["TRACKNUMBER"] = tags["tracknumber"]
+    if "Disc " in final_name:
+        audio["DISCNUMBER"] = tags["discnumber"]
+    audio["COMPOSER"] = tags["composer"]
+    audio["ARTIST"] = tags["artist"]
+    audio["ALBUMARTIST"] = tags["albumartist"]
+    audio["LABEL"] = tags["label"]
+    audio["GENRE"] = tags["genre"]
+    audio["TRACKTOTAL"] = tags["tracktotal"]
+    audio["ALBUM"] = tags["album"]
+    audio["DATE"] = tags["date"].split("-")[0]
+    audio["COPYRIGHT"] = tags["copyright"]
+
+    if embed_art:
+        _embed_flac_img(root_dir, audio)
+
+    audio.save()
+    if filename != final_name:
+        os.rename(filename, final_name)
+
+
+def tag_mp3(filename, root_dir, final_name, track, album, is_track=True, embed_art=False):
+    """Tag an mp3 file.
+
+    :param str filename: mp3 temporary file path
+    :param str root_dir: Root dir used to get the cover art
+    :param str final_name: Final name of the mp3 file (complete path)
+    :param dict track: Track dictionary from Qobuz_client
+    :param dict album: Album (or track) dictionary from Qobuz_client
+    :param bool is_track
+    :param bool embed_art: Embed cover art into file
+    """
+    try:
+        audio = id3.ID3(filename)
+    except ID3NoHeaderError:
+        audio = id3.ID3()
+
+    tags = _build_tags(track, album, is_track)
+    tags["year"] = tags["date"][:4]
+
+    audio["TRCK"] = id3.TRCK(
+        encoding=3, text=f'{tags["tracknumber"]}/{tags["tracktotal"]}'
+    )
+    audio["TPOS"] = id3.TPOS(encoding=3, text=tags["discnumber"])
+
+    for key, value in tags.items():
+        id3tag = ID3_LEGEND.get(key)
+        if id3tag is None:
+            continue
+        audio[id3tag.__name__] = id3tag(encoding=3, text=value)
+
+    if embed_art:
+        _embed_id3_img(root_dir, audio)
+
+    audio.save(filename, "v2_version=3")
+    if filename != final_name:
+        os.rename(filename, final_name)

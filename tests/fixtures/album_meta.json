@@ -1,0 +1,112 @@
+{
+  "id": "fixturealbum1",
+  "qobuz_id": 9001,
+  "title": "Nosso Fogo (Ao Vivo)",
+  "version": null,
+  "artist": {
+    "id": 101,
+    "name": "Grupo Fundo De Quintal",
+    "slug": "grupo-fundo-de-quintal"
+  },
+  "artists": [
+    {
+      "id": 101,
+      "name": "Grupo Fundo De Quintal"
+    }
+  ],
+  "composer": {
+    "id": 201,
+    "name": "Antônio Carlos Jobim"
+  },
+  "label": {
+    "id": 301,
+    "name": "Fixtures Records"
+  },
+  "genres_list": [
+    "Samba→Pagode"
+  ],
+  "release_date_original": "2004-05-10",
+  "release_type": "album",
+  "tracks_count": 3,
+  "media_count": 1,
+  "maximum_bit_depth": 24,
+  "maximum_sampling_rate": 96,
+  "streamable": true,
+  "copyright": "(P) 2004 Fixtures Records",
+  "image": {
+    "small": "https://example.invalid/cover_small.jpg",
+    "thumbnail": "https://example.invalid/cover_thumb.jpg",
+    "large": "https://example.invalid/cover.jpg",
+    "back": null
+  },
+  "tracks": {
+    "limit": 500,
+    "offset": 0,
+    "total": 3,
+    "items": [
+      {
+        "id": 1001,
+        "title": "Nosso Fogo",
+        "version": null,
+        "work": null,
+        "track_number": 1,
+        "media_number": 1,
+        "duration": 245,
+        "performer": {
+          "id": 101,
+          "name": "Grupo Fundo De Quintal"
+        },
+        "performers": "Grupo Fundo De Quintal, MainArtist - Grupo Fundo de Quintal, MainArtist - João Gilberto, FeaturedArtist - Joao Gilberto, FeaturedArtist - Antônio Carlos Jobim, Composer - Antonio Carlos Jobim, ComposerLyricist - Tom Jobim, Composer",
+        "composer": {
+          "id": 201,
+          "name": "Antônio Carlos Jobim"
+        },
+        "maximum_bit_depth": 24,
+        "maximum_sampling_rate": 96,
+        "copyright": "(P) 2004 Fixtures Records",
+        "streamable": true
+      },
+      {
+        "id": 1002,
+        "title": "O Samba Continua",
+        "version": null,
+        "work": null,
+        "track_number": 2,
+        "media_number": 1,
+        "duration": 210,
+        "performer": {
+          "id": 102,
+          "name": "Arlindo Cruz"
+        },
+        "performers": "Arlindo Cruz, MainArtist - Grupo Fundo de Quintal, MainArtist - Zeca Pagodinho, FeaturedArtist - Zeca Pagodinho, FeaturedArtist - Arlindo Cruz, Composer",
+        "composer": {
+          "id": 102,
+          "name": "Arlindo Cruz"
+        },
+        "maximum_bit_depth": 24,
+        "maximum_sampling_rate": 96,
+        "copyright": "(P) 2004 Fixtures Records",
+        "streamable": true
+      },
+      {
+        "id": 1003,
+        "title": "Casa de Samba",
+        "version": null,
+        "work": null,
+        "track_number": 3,
+        "media_number": 1,
+        "duration": 198,
+        "performer": {
+          "id": 103,
+          "name": "Patrícia Hora"
+        },
+        "performers": "Patrícia Hora, MainArtist - Patricia Hora, MainArtist - Ana Carolina, FeaturedArtist - Ana Carolina, FeaturedArtist",
+        "composer": null,
+        "maximum_bit_depth": 24,
+        "maximum_sampling_rate": 96,
+        "copyright": "(P) 2004 Fixtures Records",
+        "streamable": true
+      }
+    ]
+  }
+}

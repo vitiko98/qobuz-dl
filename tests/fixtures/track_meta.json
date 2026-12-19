@@ -1,0 +1,56 @@
+{
+  "id": 1001,
+  "title": "Nosso Fogo",
+  "version": null,
+  "work": null,
+  "track_number": 1,
+  "media_number": 1,
+  "duration": 245,
+  "performer": {
+    "id": 101,
+    "name": "Grupo Fundo De Quintal"
+  },
+  "performers": "Grupo Fundo De Quintal, MainArtist - João Gilberto, FeaturedArtist - Joao Gilberto, FeaturedArtist - Antônio Carlos Jobim, Composer - Tom Jobim, Composer",
+  "composer": {
+    "id": 201,
+    "name": "Antônio Carlos Jobim"
+  },
+  "label": {
+    "id": 301,
+    "name": "Fixtures Records"
+  },
+  "maximum_bit_depth": 24,
+  "maximum_sampling_rate": 96,
+  "copyright": "(P) 2004 Fixtures Records",
+  "streamable": true,
+  "album": {
+    "id": "fixturealbum1",
+    "title": "Nosso Fogo (Ao Vivo)",
+    "artist": {
+      "id": 101,
+      "name": "Grupo Fundo De Quintal"
+    },
+    "composer": {
+      "id": 201,
+      "name": "Antônio Carlos Jobim"
+    },
+    "label": {
+      "id": 301,
+      "name": "Fixtures Records"
+    },
+    "genres_list": [
+      "Samba→Pagode"
+    ],
+    "release_date_original": "2004-05-10",
+    "release_type": "album",
+    "tracks_count": 3,
+    "media_count": 1,
+    "maximum_bit_depth": 24,
+    "maximum_sampling_rate": 96,
+    "copyright": "(P) 2004 Fixtures Records",
+    "image": {
+      "large": "https://example.invalid/cover.jpg"
+    },
+    "streamable": true
+  }
+}
