@@ -1,9 +1,11 @@
 import logging
 import os
+import queue
 import re
 import sqlite3
 import string
 import sys
+import threading
 import time
 
 import requests
@@ -35,6 +37,12 @@ QUALITIES = {
     7: "7 - 24 bit, <96kHz",
     27: "27 - 24 bit, >96kHz",
 }
+CLIPBOARD_POLL_INTERVAL = 1.0
+HANDLED_URL_TYPES = {"album", "track", "artist", "playlist", "label"}
+QOBUZ_URL_RE = re.compile(
+    r"https?://(?:[a-z0-9-]+\.)?qobuz\.com/[^\s<>\"']+",
+    re.IGNORECASE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +223,57 @@ class QobuzDL:
         if skipped:
             message += f", skipped {skipped}"
         logger.info(message)
+
+    def clip_mode(
+        self,
+        read_clipboard=None,
+        interval=CLIPBOARD_POLL_INTERVAL,
+        stop_event=None,
+    ):
+        """Watch the system clipboard and download handled Qobuz links.
+
+        New links are queued while a download is in progress and processed
+        afterwards.
+        """
+        read_clipboard = read_clipboard or _read_clipboard
+        stop_event = stop_event or threading.Event()
+        pending = queue.Queue()
+
+        def watch_clipboard():
+            last_text = None
+            seen_urls = set()
+            while not stop_event.is_set():
+                try:
+                    text = read_clipboard() or ""
+                except Exception as error:
+                    logger.debug(f"Clipboard read failed: {error}")
+                    text = ""
+                if text != last_text:
+                    last_text = text
+                    for url, key in _extract_qobuz_urls(text):
+                        if key in seen_urls:
+                            continue
+                        seen_urls.add(key)
+                        logger.info(f"{YELLOW}Queued clipboard link: {url}")
+                        pending.put(url)
+                stop_event.wait(interval)
+
+        logger.info(
+            f"{YELLOW}Watching clipboard for Qobuz links. Press Ctrl-C to stop."
+        )
+        watcher = threading.Thread(target=watch_clipboard, daemon=True)
+        watcher.start()
+        try:
+            while not stop_event.is_set():
+                try:
+                    url = pending.get(timeout=interval)
+                except queue.Empty:
+                    continue
+                logger.info(f"{YELLOW}Downloading clipboard link: {url}")
+                self.handle_url(url)
+        finally:
+            stop_event.set()
+            watcher.join(timeout=1)
 
     def download_list_of_urls(self, urls):
         if not urls or not isinstance(urls, list):
@@ -654,3 +713,32 @@ def get_url_info(url):
         url,
     )
     return r.groups()
+
+
+def _read_clipboard():
+    try:
+        import pyperclip
+
+        return pyperclip.paste() or ""
+    except Exception:
+        return ""
+
+
+def _extract_qobuz_urls(text):
+    """Return handled Qobuz URLs found in *text* as ``(url, key)`` pairs."""
+    found = []
+    seen = set()
+    for match in QOBUZ_URL_RE.finditer(text or ""):
+        url = match.group(0).rstrip(".,;:!?)]}>")
+        try:
+            url_type, item_id = get_url_info(url)
+        except (AttributeError, KeyError, IndexError):
+            continue
+        if url_type not in HANDLED_URL_TYPES:
+            continue
+        key = (url_type, item_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append((url, key))
+    return found

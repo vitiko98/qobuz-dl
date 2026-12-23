@@ -9,15 +9,15 @@ This is a fork of the [original repo which has gone unmaintained](https://github
 
 * Download FLAC and MP3 files from Qobuz
 * Explore and download music directly from your terminal with **interactive** or **lucky** mode
+* Watch the clipboard with **clip** mode
 * Download albums, tracks, artists, playlists and labels with **download** mode
 * Download music from last.fm playlists (Spotify, Apple Music and Youtube playlists are also supported through this method)
-* Queue support on **interactive** mode
+* Queue support on **interactive** and **clip** mode
 * Effective duplicate handling with own portable database
 * Support for albums with multiple discs
 * Support for M3U playlists
 * Downloads URLs from text file
 * Extended tags
-* And more
 
 ## Getting started
 
@@ -49,10 +49,11 @@ commands:
   run qobuz-dlp <command> --help for more info
   (e.g. qobuz-dlp fun --help)
 
-  {fun,dl,lucky,tag}
+  {fun,dl,lucky,clip,tag}
     fun              interactive mode
     dl               input mode
     lucky            lucky mode
+    clip             clipboard mode
     tag              re-tag mode
 ```
 
@@ -132,6 +133,15 @@ qobuz-dlp lucky jay z story of oj --type track --no-cover
 ```
 
 Run `qobuz-dlp lucky --help` for more info.
+
+### Clipboard mode
+Watch the system clipboard and download Qobuz links as they appear
+```bash
+qobuz-dlp clip
+```
+When text containing a handled Qobuz URL (album, track, artist, playlist or label) is on the clipboard — at startup or after the clipboard changes — the URL is downloaded with the configured options. Links copied while a download is in progress are queued and processed afterwards. Each URL is downloaded only once per run. Press Ctrl-C to exit. On Linux, install `xclip` or `xsel` for clipboard access.
+
+Run `qobuz-dlp clip --help` for more info.
 
 ### Re-tag mode
 Re-tag an existing album directory using its Qobuz album URL

@@ -85,6 +85,8 @@ def _handle_commands(qobuz, arguments):
             qobuz.download_list_of_urls(arguments.SOURCE)
         elif arguments.command == "tag":
             qobuz.tag_album(arguments.URL, arguments.ALBUM_DIRECTORY)
+        elif arguments.command == "clip":
+            qobuz.clip_mode()
         elif arguments.command == "lucky":
             query = " ".join(arguments.QUERY)
             qobuz.lucky_type = arguments.type
@@ -347,6 +349,15 @@ def add_common_arg(custom_parser, default_folder, default_quality):
     )
 
 
+def clip_args(subparsers):
+    clip = subparsers.add_parser(
+        "clip",
+        description="Watch the system clipboard and download handled Qobuz links.",
+        help="clipboard mode",
+    )
+    return clip
+
+
 def tag_args(subparsers, default_folder, default_quality):
     tag = subparsers.add_parser(
         "tag",
@@ -413,10 +424,11 @@ def qobuz_dl_args(
     interactive = fun_args(subparsers, default_limit)
     download = dl_args(subparsers)
     lucky = lucky_args(subparsers)
+    clip = clip_args(subparsers)
     tag_args(subparsers, default_folder, default_quality)
     [
         add_common_arg(i, default_folder, default_quality)
-        for i in (interactive, download, lucky)
+        for i in (interactive, download, lucky, clip)
     ]
 
     return parser
